@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Canada Basemap of Transportation with Custom Font</title>
+
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.css" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@400;700&display=swap" rel="stylesheet">
+
+    <style>
+        html,
+        body,
+        #map {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+
+    <!-- 3. ESM module script (required for MapLibre GL JS v6) -->
+    <script type="module">
+        import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs';
+
+        const STYLE_URL =
+            'https://www.arcgis.com/sharing/rest/content/items/800d755712e8415aab301b9d55bc2800/resources/styles/root.json';
+        const VECTOR_SERVER =
+            'https://tiles.arcgis.com/tiles/HsjBaDykC1mjhXz9/arcgis/rest/services/CBMT_CBCT_3857_V_OSM/VectorTileServer';
+        const CUSTOM_FONT = 'Inter';
+
+        // Turn relative paths into absolute URLs while keeping {z}/{y}/{x} intact
+        function resolveUrl(path, base) {
+            return new URL(path, base).href
+                .replace(/%7B/gi, '{')
+                .replace(/%7D/gi, '}');
+        }
+
+        async function init() {
+            // Ensure the browser downloads the web font before MapLibre draws labels
+            await document.fonts.load(`16px "${CUSTOM_FONT}"`);
+
+            // Download NRCan's CBMT vector style JSON
+            const res = await fetch(STYLE_URL);
+            if (!res.ok) throw new Error(`Failed to fetch style: ${res.status}`);
+            const style = await res.json();
+
+            // Fix relative sprite URL (needed when supplying an inline style object)
+            if (style.sprite && !/^https?:\/\//i.test(style.sprite)) {
+                style.sprite = resolveUrl(style.sprite, STYLE_URL);
+            }
+
+            // Ensure vector sources use explicit PBF tile URL templates
+            if (style.sources) {
+                for (const source of Object.values(style.sources)) {
+                    if (source.type === 'vector') {
+                        if (Array.isArray(source.tiles)) {
+                            source.tiles = source.tiles.map((t) => resolveUrl(t, STYLE_URL));
+                        } else {
+                            const rawUrl = source.url
+                                ? resolveUrl(source.url, STYLE_URL).replace(/\/+$/, '')
+                                : '';
+                            const tileBase = rawUrl.endsWith('/VectorTileServer')
+                                ? rawUrl
+                                : VECTOR_SERVER;
+                            source.tiles = [`${tileBase}/tile/{z}/{y}/{x}.pbf`];
+                            delete source.url;
+                        }
+                    }
+                }
+            }
+
+            // Switch MapLibre into local/web-font mode by removing the glyph server URL
+            delete style.glyphs;
+
+            // Replace text-font on every symbol layer that renders text
+            if (Array.isArray(style.layers)) {
+                for (const layer of style.layers) {
+                    if (layer.type === 'symbol' && layer.layout && layer.layout['text-field']) {
+                        layer.layout['text-font'] = [CUSTOM_FONT];
+                    }
+                }
+            }
+
+            const map = new maplibregl.Map({
+                container: 'map',
+                style,
+                center: [-73.57, 45.50], // [longitude, latitude] — Montréal
+                zoom: 11,
+                attributionControl: false
+            });
+
+            map.addControl(new maplibregl.NavigationControl(), 'top-right');
+            map.addControl(
+                new maplibregl.AttributionControl({
+                    customAttribution:
+                        'Map data © OpenStreetMap contributors and © His Majesty the King in Right of Canada, as represented by the Minister of Natural Resources Canada'
+                })
+            );
+        }
+
+        init().catch(console.error);
+    </script>
+</body>
+
+</html>
